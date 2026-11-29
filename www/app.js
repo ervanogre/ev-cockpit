@@ -37,31 +37,45 @@ function mulaiLacak(){const btn=document.getElementById("gpsBtn");if(watchId!==n
 const savedInt=localStorage.getItem("ev_sync_mnt");if(savedInt!==null)document.getElementById("syncInt").value=savedInt;
 updateTampilanBaterai();render();aturIntervalSync();
 
+async function bacaTeksPolytron(txt){
+  if(!txt)return false;
+  const mBat=txt.match(/Baterai[\s\S]{0,30}?(\d{1,3})\s*%/i)||txt.match(/(\d{1,3})\s*%/);
+  const mEst=txt.match(/Estimasi[\s\S]{0,30}?(\d{1,3})\s*km/i);
+  const mBldc=txt.match(/BLDC[\s\S]{0,30}?(\d{2,3})\s*°?C/i);
+  if(mBat){
+    const p=Math.min(100,Math.max(0,parseInt(mBat[1])));
+    sisaWh=(p/100)*KAPASITAS_WH;
+    localStorage.setItem("ev_fox_wh",sisaWh);
+    localStorage.setItem("ev_last_clip",txt);
+    if(mEst&&p>5){const est=parseInt(mEst[1]);if(est>3){whPerKm=Math.round(sisaWh/est);localStorage.setItem("ev_fox_whkm",whPerKm);}}
+    if(mBldc){const b=parseInt(mBldc[1]);suhuInfo=b>=85?" • 🔥 BLDC "+b+"°C":" • 🌡️ BLDC "+b+"°C";}
+    updateTampilanBaterai();render();
+    return true;
+  }
+  return false;
+}
 async function autoBacaClipboard(){
   try{
-    if(!navigator.clipboard||!navigator.clipboard.readText)return;
     const txt=await navigator.clipboard.readText();
-    if(!txt||txt===localStorage.getItem("ev_last_clip"))return;
-    const mBat=txt.match(/Baterai[\s\S]{0,25}?(\d{1,3})\s*%/i)||txt.match(/(\d{1,3})\s*%/);
-    const mEst=txt.match(/Estimasi[\s\S]{0,25}?(\d{1,3})\s*km/i);
-    const mBldc=txt.match(/BLDC[\s\S]{0,25}?(\d{2,3})\s*°?C/i);
-    if(mBat&&(txt.includes("Baterai")||txt.includes("PEV")||txt.includes("Fox")||txt.includes("Odometer"))){
-      localStorage.setItem("ev_last_clip",txt);
-      const p=Math.min(100,Math.max(0,parseInt(mBat[1])));
-      sisaWh=(p/100)*KAPASITAS_WH;
-      localStorage.setItem("ev_fox_wh",sisaWh);
-      if(mEst&&p>10){
-        const estKm=parseInt(mEst[1]);
-        if(estKm>5){whPerKm=Math.round(sisaWh/estKm);localStorage.setItem("ev_fox_whkm",whPerKm);}
-      }
-      if(mBldc){
-        const sNum=parseInt(mBldc[1]);
-        suhuInfo=sNum>=85?" • 🔥 BLDC "+sNum+"°C (Panas!)":" • 🌡️ BLDC "+sNum+"°C";
-      }
-      updateTampilanBaterai();render();
-      alert("✅ Auto-Sync Polytron EV berhasil!\nBaterai: "+p+"% ("+(sisaWh/1000).toFixed(2)+" kWh)");
+    if(txt&&txt!==localStorage.getItem("ev_last_clip")&&(txt.includes("Baterai")||txt.includes("Fox")||txt.includes("Odometer"))){
+      if(await bacaTeksPolytron(txt))alert("✅ Sync Polytron EV: "+Math.round((sisaWh/KAPASITAS_WH)*100)+"%");
     }
   }catch(e){}
 }
-document.addEventListener("visibilitychange",()=>{if(!document.hidden)setTimeout(autoBacaClipboard,400);});
-window.addEventListener("focus",()=>setTimeout(autoBacaClipboard,400));
+async function prosesInputSync(){
+  menungguSync=false;
+  try{
+    const txt=await navigator.clipboard.readText();
+    if(txt&&txt!==localStorage.getItem("ev_last_clip")&&(txt.includes("Baterai")||txt.includes("Fox")||txt.includes("Odometer"))){
+      if(await bacaTeksPolytron(txt)){alert("✅ Tersinkron otomatis dari Polytron EV!");return;}
+    }
+  }catch(e){}
+  const curP=Math.round((sisaWh/KAPASITAS_WH)*100);
+  const inp=prompt("Tempel teks layar Polytron EV atau ketik % baterai:",curP);
+  if(!inp)return;
+  if(await bacaTeksPolytron(inp))return;
+  const p=Math.min(100,Math.max(0,parseFloat(inp)||0));
+  sisaWh=(p/100)*KAPASITAS_WH;localStorage.setItem("ev_fox_wh",sisaWh);
+  updateTampilanBaterai();render();
+}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){setTimeout(autoBacaClipboard,350);if(menungguSync)setTimeout(prosesInputSync,450);}});
