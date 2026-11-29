@@ -36,3 +36,32 @@ function render(){const c=pos||{lat:-6.6955,lng:110.7082,alt:12};const kw=(docum
 function mulaiLacak(){const btn=document.getElementById("gpsBtn");if(watchId!==null){navigator.geolocation.clearWatch(watchId);watchId=null;btn.textContent="📍 Lacak";render();return;}btn.textContent="⏳...";watchId=navigator.geolocation.watchPosition(p=>{const spdKmh=p.coords.speed?(p.coords.speed*3.6):0;const b={lat:p.coords.latitude,lng:p.coords.longitude,alt:p.coords.altitude||0,spd:spdKmh};if(pos){const j=hitungKm(pos.lat,pos.lng,b.lat,b.lng);if(j>=0.015&&j<5){const bedaAlt=b.alt-(pos.alt||0);const fElev=bedaAlt>4?1.3:(bedaAlt<-4?0.85:1.0);const fAngin=spdKmh>75?1.3:(spdKmh>60?1.15:1.0);sisaWh=Math.max(0,sisaWh-(j*whPerKm*fElev*fAngin));localStorage.setItem("ev_fox_wh",sisaWh);updateTampilanBaterai();}}pos=b;btn.textContent="🟢 Lacak";render();},()=>{btn.textContent="📍 Lacak";watchId=null;alert("Aktifkan izin lokasi HP.");},{enableHighAccuracy:true,maximumAge:2000});}
 const savedInt=localStorage.getItem("ev_sync_mnt");if(savedInt!==null)document.getElementById("syncInt").value=savedInt;
 updateTampilanBaterai();render();aturIntervalSync();
+
+async function autoBacaClipboard(){
+  try{
+    if(!navigator.clipboard||!navigator.clipboard.readText)return;
+    const txt=await navigator.clipboard.readText();
+    if(!txt||txt===localStorage.getItem("ev_last_clip"))return;
+    const mBat=txt.match(/Baterai[\s\S]{0,25}?(\d{1,3})\s*%/i)||txt.match(/(\d{1,3})\s*%/);
+    const mEst=txt.match(/Estimasi[\s\S]{0,25}?(\d{1,3})\s*km/i);
+    const mBldc=txt.match(/BLDC[\s\S]{0,25}?(\d{2,3})\s*°?C/i);
+    if(mBat&&(txt.includes("Baterai")||txt.includes("PEV")||txt.includes("Fox")||txt.includes("Odometer"))){
+      localStorage.setItem("ev_last_clip",txt);
+      const p=Math.min(100,Math.max(0,parseInt(mBat[1])));
+      sisaWh=(p/100)*KAPASITAS_WH;
+      localStorage.setItem("ev_fox_wh",sisaWh);
+      if(mEst&&p>10){
+        const estKm=parseInt(mEst[1]);
+        if(estKm>5){whPerKm=Math.round(sisaWh/estKm);localStorage.setItem("ev_fox_whkm",whPerKm);}
+      }
+      if(mBldc){
+        const sNum=parseInt(mBldc[1]);
+        suhuInfo=sNum>=85?" • 🔥 BLDC "+sNum+"°C (Panas!)":" • 🌡️ BLDC "+sNum+"°C";
+      }
+      updateTampilanBaterai();render();
+      alert("✅ Auto-Sync Polytron EV berhasil!\nBaterai: "+p+"% ("+(sisaWh/1000).toFixed(2)+" kWh)");
+    }
+  }catch(e){}
+}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)setTimeout(autoBacaClipboard,400);});
+window.addEventListener("focus",()=>setTimeout(autoBacaClipboard,400));
